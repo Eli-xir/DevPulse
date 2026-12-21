@@ -9,15 +9,58 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT_NOTES_PATH = Path(os.getenv("DEVPULSE_NOTES_PATH", "data/notes.json"))
+import requests
+
+REDIS_KEY = "devpulse:notes"
+
+
+def _default_path() -> Path:
+    if os.getenv("DEVPULSE_NOTES_PATH"):
+        return Path(os.environ["DEVPULSE_NOTES_PATH"])
+    # Serverless platforms (Vercel) only allow writes under /tmp.
+    if os.getenv("VERCEL"):
+        return Path("/tmp/devpulse-notes.json")
+    return Path("data/notes.json")
+
+
+def _redis_config() -> tuple[str, str] | None:
+    """Upstash Redis REST credentials, if configured (Vercel's Upstash integration
+    sets KV_REST_API_URL / KV_REST_API_TOKEN automatically)."""
+    url = os.getenv("UPSTASH_REDIS_REST_URL") or os.getenv("KV_REST_API_URL")
+    token = os.getenv("UPSTASH_REDIS_REST_TOKEN") or os.getenv("KV_REST_API_TOKEN")
+    return (url.rstrip("/"), token) if url and token else None
 
 
 class NotesStore:
-    def __init__(self, path: str | Path = DEFAULT_NOTES_PATH):
-        self.path = Path(path)
+    """Stores all notes as one JSON list: in Upstash Redis when configured
+    (persistent on serverless hosts), otherwise in a local JSON file."""
+
+    def __init__(self, path: str | Path | None = None, redis: tuple[str, str] | None = None):
+        explicit = path is not None or redis is not None
+        self.path = Path(path) if path else _default_path()
+        self.redis = redis if explicit else _redis_config()
+
+    @property
+    def backend(self) -> str:
+        return "redis" if self.redis else "file"
+
+    def _redis(self, *command: str):
+        url, token = self.redis
+        resp = requests.post(
+            url, json=list(command), headers={"Authorization": f"Bearer {token}"}, timeout=10
+        )
+        resp.raise_for_status()
+        return resp.json().get("result")
 
     # --- storage ---------------------------------------------------------
     def _load(self) -> list[dict]:
+        if self.redis:
+            raw = self._redis("GET", REDIS_KEY)
+            try:
+                data = json.loads(raw) if raw else []
+            except json.JSONDecodeError:
+                data = []
+            return data if isinstance(data, list) else []
         if not self.path.exists():
             return []
         try:
@@ -28,6 +71,9 @@ class NotesStore:
             return []
 
     def _save(self, notes: list[dict]) -> None:
+        if self.redis:
+            self._redis("SET", REDIS_KEY, json.dumps(notes, ensure_ascii=False))
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # Write to a temp file and rename, so a crash never leaves a half-written file.
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
@@ -81,7 +127,15 @@ class NotesStore:
         return {"status": "deleted", "id": note_id}
 
 
-_store = NotesStore()
+_store: NotesStore | None = None
+
+
+def _get_store() -> NotesStore:
+    # Created lazily so .env / platform variables are loaded first.
+    global _store
+    if _store is None:
+        _store = NotesStore()
+    return _store
 
 
 def manage_notes(
@@ -93,7 +147,7 @@ def manage_notes(
     note_id: str | None = None,
     store: NotesStore | None = None,
 ) -> dict:
-    store = store or _store
+    store = store or _get_store()
     action = (action or "").lower()
     if action == "save":
         return store.save(title or "", content or "", tags)

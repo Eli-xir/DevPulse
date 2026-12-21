@@ -81,6 +81,14 @@ class DevPulseAgent:
             {"role": "system", "content": SYSTEM_PROMPT.format(timezone=self.config.timezone)}
         ]
 
+    def load_history(self, history: list[dict], max_turns: int = 20) -> None:
+        """Restore a prior chat (user/assistant text only) for stateless servers."""
+        self.reset()
+        for item in history[-max_turns:]:
+            role, content = item.get("role"), item.get("content")
+            if role in ("user", "assistant") and isinstance(content, str) and content.strip():
+                self.messages.append({"role": role, "content": content[:8000]})
+
     def ask(self, user_message: str) -> str:
         """Send a message and run tools until the model gives a final answer."""
         self.messages.append({"role": "user", "content": user_message})

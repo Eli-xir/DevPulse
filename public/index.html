@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DevPulse · AI agent for developers</title>
+<meta name="description" content="DevPulse: a multi-tool AI agent for developers. News, concepts, math, time zones, notes and GitHub insights." />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230f172a'/><path d='M4 17h6l3-8 5 15 3-7h7' fill='none' stroke='%2322d3ee' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<style>
+  :root {
+    --bg: #0b1120; --panel: #111a2e; --panel-2: #16213a; --border: #22304d;
+    --text: #e2e8f0; --muted: #8b9bb8; --accent: #22d3ee; --accent-2: #0891b2;
+    --ok: #34d399; --err: #f87171; --user: #1e3a5f;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(1200px 600px at 80% -10%, #0e7490 0%, transparent 55%), var(--bg);
+    color: var(--text); font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 14px 20px;
+    border-bottom: 1px solid var(--border); background: rgba(11,17,32,.7); backdrop-filter: blur(8px);
+  }
+  header svg { flex: none; }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .2px; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  header a { color: var(--muted); font-size: 13px; text-decoration: none; border: 1px solid var(--border); padding: 6px 10px; border-radius: 8px; }
+  header a:hover { color: var(--text); border-color: var(--accent-2); }
+  #status { font-size: 12px; color: var(--muted); }
+  #status .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; vertical-align: middle; }
+  main { flex: 1; overflow-y: auto; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 24px 20px 12px; }
+  .intro { text-align: center; padding: 28px 0 8px; }
+  .intro h2 { font-size: 26px; margin: 0 0 6px; }
+  .intro p { color: var(--muted); margin: 0 0 20px; }
+  .tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; text-align: left; margin-bottom: 22px; }
+  .tool { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+  .tool b { display: block; color: var(--accent); font-size: 13px; }
+  .tool span { color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .chip { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 8px 14px; cursor: pointer; font: inherit; font-size: 13px; }
+  .chip:hover { border-color: var(--accent); }
+  .chip.primary { background: var(--accent-2); border-color: var(--accent); font-weight: 600; }
+  .msg { display: flex; margin: 14px 0; }
+  .msg.user { justify-content: flex-end; }
+  .bubble { max-width: 85%; padding: 12px 16px; border-radius: 14px; overflow-wrap: anywhere; }
+  .user .bubble { background: var(--user); border-bottom-right-radius: 4px; white-space: pre-wrap; }
+  .bot .bubble { background: var(--panel); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+  .bot .bubble.error { border-color: var(--err); color: #fecaca; }
+  .bubble p:first-child { margin-top: 0; } .bubble p:last-child { margin-bottom: 0; }
+  .bubble a { color: var(--accent); }
+  .bubble code { background: #0b1222; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .bubble pre { background: #0b1222; padding: 10px; border-radius: 8px; overflow-x: auto; }
+  .bubble table { border-collapse: collapse; } .bubble td, .bubble th { border: 1px solid var(--border); padding: 4px 8px; }
+  .trace { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .trace span { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: #0b1222; border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; color: var(--muted); }
+  .trace span.ok::before { content: "✓ "; color: var(--ok); }
+  .trace span.bad::before { content: "✗ "; color: var(--err); }
+  .typing span { display: inline-block; width: 7px; height: 7px; margin: 0 2px; border-radius: 50%; background: var(--muted); animation: b 1.2s infinite; }
+  .typing span:nth-child(2) { animation-delay: .2s; } .typing span:nth-child(3) { animation-delay: .4s; }
+  @keyframes b { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+  footer { border-top: 1px solid var(--border); background: rgba(11,17,32,.85); }
+  form { max-width: 860px; margin: 0 auto; padding: 14px 20px 18px; display: flex; gap: 10px; }
+  textarea {
+    flex: 1; resize: none; min-height: 48px; max-height: 180px; padding: 12px 14px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; outline: none;
+  }
+  textarea:focus { border-color: var(--accent-2); }
+  button.send { border: 0; border-radius: 12px; padding: 0 18px; background: var(--accent); color: #082f49; font-weight: 700; cursor: pointer; }
+  button.send:disabled { opacity: .5; cursor: not-allowed; }
+  .hint { text-align: center; color: var(--muted); font-size: 12px; padding-bottom: 10px; margin-top: -8px; }
+  @media (max-width: 600px) { header p, header a.gh span { display: none; } .bubble { max-width: 95%; } }
+</style>
+</head>
+<body>
+<header>
+  <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0f172a"/><path d="M4 17h6l3-8 5 15 3-7h7" fill="none" stroke="#22d3ee" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div>
+    <h1>DevPulse</h1>
+    <p>Multi-tool AI agent for developers</p>
+  </div>
+  <div class="spacer"></div>
+  <div id="status"><span class="dot"></span>checking…</div>
+  <a class="gh" href="https://github.com/Eli-xir/DevPulse" target="_blank" rel="noopener">GitHub <span>repo</span></a>
+  <a href="#" id="reset">New chat</a>
+</header>
+
+<main id="scroll">
+  <div class="wrap" id="chat">
+    <section class="intro" id="intro">
+      <h2>What's the pulse today?</h2>
+      <p>Six tools, one conversation. Ask anything and DevPulse decides which tools to use.</p>
+      <div class="tools">
+        <div class="tool"><b>Tavily Search</b><span>Latest news with source links</span></div>
+        <div class="tool"><b>Wikipedia</b><span>Background on any concept</span></div>
+        <div class="tool"><b>Calculator</b><span>Safe multi-step math, no eval()</span></div>
+        <div class="tool"><b>Date &amp; Time</b><span>Date, time and weekday in any time zone</span></div>
+        <div class="tool"><b>Notes Manager</b><span>Save, list, search, delete notes</span></div>
+        <div class="tool"><b>GitHub Pulse</b><span>Repo stats, releases, trending repos</span></div>
+      </div>
+      <div class="chips">
+        <button class="chip primary" data-prompt="Search for the latest news in my field, explain the main concept using Wikipedia, calculate how many days are left until the end of this month, and save a summary to my notes.">▶ Run the challenge scenario</button>
+        <button class="chip" data-prompt="What's trending on GitHub in AI agents this week?">Trending AI agent repos</button>
+        <button class="chip" data-prompt="Show stats and the latest release for vercel/next.js.">next.js repo stats</button>
+        <button class="chip" data-prompt="What time is it in Karachi, London and San Francisco right now?">Time zones</button>
+        <button class="chip" data-prompt="List my notes.">List my notes</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Ask DevPulse… (Enter to send, Shift+Enter for a new line)" autofocus></textarea>
+    <button class="send" id="send" type="submit">Send</button>
+  </form>
+  <div class="hint">DevPulse can make mistakes. Check the sources it cites.</div>
+</footer>
+
+<script>
+  const chat = document.getElementById("chat");
+  const scroller = document.getElementById("scroll");
+  const input = document.getElementById("input");
+  const sendBtn = document.getElementById("send");
+  const intro = document.getElementById("intro");
+  let history = [];
+  let busy = false;
+
+  const md = (text) => DOMPurify.sanitize(marked.parse(text || ""), { ADD_ATTR: ["target"] })
+    .replace(/<a /g, '<a target="_blank" rel="noopener" ');
+
+  function add(role, html, cls = "") {
+    const row = document.createElement("div");
+    row.className = `msg ${role}`;
+    const bubble = document.createElement("div");
+    bubble.className = `bubble ${cls}`;
+    bubble.innerHTML = html;
+    row.appendChild(bubble);
+    chat.appendChild(row);
+    scroller.scrollTop = scroller.scrollHeight;
+    return bubble;
+  }
+
+  function esc(s) {
+    const d = document.createElement("div");
+    d.textContent = s;
+    return d.innerHTML;
+  }
+
+  function traceHtml(tools) {
+    if (!tools || !tools.length) return "";
+    return '<div class="trace">' + tools.map(t =>
+      `<span class="${t.ok ? "ok" : "bad"}" title="${esc(JSON.stringify(t.args))}">${esc(t.name)}</span>`
+    ).join("") + "</div>";
+  }
+
+  async function send(text) {
+    text = text.trim();
+    if (!text || busy) return;
+    busy = true; sendBtn.disabled = true;
+    intro.style.display = "none";
+    add("user", esc(text));
+    input.value = ""; input.style.height = "";
+    const pending = add("bot", '<div class="typing"><span></span><span></span><span></span></div>');
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, history }),
+      });
+      const data = await res.json().catch(() => ({ error: `Server returned ${res.status}` }));
+      if (!res.ok || data.error) {
+        pending.classList.add("error");
+        pending.innerHTML = traceHtml(data.tools) + esc(data.error || `Request failed (${res.status})`);
+      } else {
+        pending.innerHTML = traceHtml(data.tools) + md(data.reply);
+        history.push({ role: "user", content: text }, { role: "assistant", content: data.reply });
+        history = history.slice(-20);
+      }
+    } catch (err) {
+      pending.classList.add("error");
+      pending.textContent = "Network error: " + err.message;
+    } finally {
+      busy = false; sendBtn.disabled = false; input.focus();
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+  }
+
+  document.getElementById("form").addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input.value); }
+  });
+  input.addEventListener("input", () => { input.style.height = "auto"; input.style.height = input.scrollHeight + "px"; });
+  document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => send(c.dataset.prompt)));
+  document.getElementById("reset").addEventListener("click", (e) => {
+    e.preventDefault(); history = [];
+    chat.querySelectorAll(".msg").forEach(m => m.remove());
+    intro.style.display = "";
+  });
+
+  fetch("/api/health").then(r => r.json()).then(h => {
+    const c = h.configured || {};
+    const ready = c.llm && c.tavily;
+    const missing = [!c.llm && "LLM_API_KEY", !c.tavily && "TAVILY_API_KEY"].filter(Boolean);
+    document.getElementById("status").innerHTML =
+      `<span class="dot" style="background:${ready ? "var(--ok)" : "var(--err)"}"></span>` +
+      (ready ? `online · ${esc(c.llm_model)}` : `missing ${missing.join(", ")}`);
+  }).catch(() => {
+    document.getElementById("status").innerHTML = '<span class="dot" style="background:var(--err)"></span>API offline';
+  });
+</script>
+</body>
+</html>
