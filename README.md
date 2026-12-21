@@ -2,6 +2,8 @@
 
 **A multi-tool AI agent for developers.** DevPulse pulls the latest tech news through Tavily, explains concepts using Wikipedia, does safe calculations, checks date and time in any time zone, and manages your notes. It also tracks GitHub repo stats and trending projects.
 
+**Live demo:** https://devpulse-eight-hazel.vercel.app
+
 The agent is a plain Python tool-calling loop. It works with any OpenAI-compatible LLM API. By default that's Google Gemini (free tier), and Groq, OpenAI, OpenRouter and Ollama work too.
 
 ---
@@ -168,6 +170,24 @@ Tool trace printed by `python -m devpulse --demo` (arguments vary by run):
 
 ---
 
+## Deploy on Vercel
+
+The repo is ready for Vercel as it is: `public/index.html` is the chat UI, `api/chat.py` runs the agent as a Python serverless function, and `api/health.py` reports which keys are configured (never their values).
+
+1. Import the repo at [vercel.com/new](https://vercel.com/new). No framework or build command is needed.
+2. In **Project → Settings → Environment Variables**, add `LLM_API_KEY`, `TAVILY_API_KEY` and, optionally, `LLM_BASE_URL`, `LLM_MODEL`, `DEVPULSE_TIMEZONE` and `GITHUB_TOKEN`.
+3. Redeploy. The status dot in the top bar turns green when both keys are set.
+
+**Persistent notes on Vercel:** serverless functions don't keep files between requests. Without extra setup, notes go to `/tmp`, which lasts only as long as one function instance (enough for the challenge scenario, where saving happens in one request). For permanent notes, add **Upstash Redis** from the Vercel Marketplace (Storage tab). It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and DevPulse switches to Redis automatically.
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/` | GET | Chat UI |
+| `/api/chat` | POST | `{"message": "...", "history": [...]}` → `{"reply": "...", "tools": [...]}` |
+| `/api/health` | GET | Agent name, tool list, configuration status |
+
+---
+
 ## Calculator safety
 
 The challenge requires a calculator *without unrestricted `eval()`*. DevPulse parses the expression with `ast.parse(..., mode="eval")` and walks the tree itself. Only these are allowed:
@@ -185,6 +205,11 @@ Everything else is rejected before evaluation: names, attributes, strings, lambd
 
 ```
 DevPulse/
+├── api/
+│   ├── chat.py             # Vercel function: POST /api/chat
+│   └── health.py           # Vercel function: GET /api/health
+├── public/index.html       # web chat UI
+├── vercel.json
 ├── devpulse/
 │   ├── agent.py            # tool-calling loop and system prompt
 │   ├── cli.py              # interactive / one-shot / --demo CLI
@@ -194,7 +219,7 @@ DevPulse/
 │       ├── wikipedia.py
 │       ├── calculator.py   # AST evaluator, no eval()
 │       ├── datetime_tool.py
-│       ├── notes.py        # JSON-backed notes store
+│       ├── notes.py        # notes store (JSON file or Upstash Redis)
 │       └── github_pulse.py # custom tool
 ├── tests/                  # offline tests, no API keys needed
 ├── data/                   # notes.json is created here (git-ignored)
