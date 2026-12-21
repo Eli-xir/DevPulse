@@ -1,0 +1,139 @@
+"""Notes manager tool: save, list, search and delete notes in a local JSON file."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+DEFAULT_NOTES_PATH = Path(os.getenv("DEVPULSE_NOTES_PATH", "data/notes.json"))
+
+
+class NotesStore:
+    def __init__(self, path: str | Path = DEFAULT_NOTES_PATH):
+        self.path = Path(path)
+
+    # --- storage ---------------------------------------------------------
+    def _load(self) -> list[dict]:
+        if not self.path.exists():
+            return []
+        try:
+            with self.path.open(encoding="utf-8") as fh:
+                data = json.load(fh)
+            return data if isinstance(data, list) else []
+        except (json.JSONDecodeError, OSError):
+            return []
+
+    def _save(self, notes: list[dict]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        # Write to a temp file and rename, so a crash never leaves a half-written file.
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(notes, fh, indent=2, ensure_ascii=False)
+        os.replace(tmp, self.path)
+
+    # --- operations ------------------------------------------------------
+    def save(self, title: str, content: str, tags: list[str] | None = None) -> dict:
+        if not (title or "").strip() or not (content or "").strip():
+            return {"error": "Both 'title' and 'content' are required to save a note."}
+        note = {
+            "id": uuid.uuid4().hex[:8],
+            "title": title.strip(),
+            "content": content.strip(),
+            "tags": [t.strip().lower() for t in (tags or []) if t.strip()],
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        notes = self._load()
+        notes.append(note)
+        self._save(notes)
+        return {"status": "saved", "note": note}
+
+    def list(self, limit: int = 20) -> dict:
+        notes = self._load()
+        recent = list(reversed(notes))[: max(1, limit)]
+        return {
+            "count": len(notes),
+            "notes": [
+                {k: n[k] for k in ("id", "title", "tags", "created_at")} for n in recent
+            ],
+        }
+
+    def search(self, query: str) -> dict:
+        q = (query or "").strip().lower()
+        if not q:
+            return {"error": "A 'query' is required to search notes."}
+        matches = [
+            n
+            for n in self._load()
+            if q in n["title"].lower() or q in n["content"].lower() or q in n["tags"]
+        ]
+        return {"query": query, "count": len(matches), "notes": matches}
+
+    def delete(self, note_id: str) -> dict:
+        notes = self._load()
+        remaining = [n for n in notes if n["id"] != note_id]
+        if len(remaining) == len(notes):
+            return {"error": f"No note with id '{note_id}'."}
+        self._save(remaining)
+        return {"status": "deleted", "id": note_id}
+
+
+_store = NotesStore()
+
+
+def manage_notes(
+    action: str,
+    title: str | None = None,
+    content: str | None = None,
+    tags: list[str] | None = None,
+    query: str | None = None,
+    note_id: str | None = None,
+    store: NotesStore | None = None,
+) -> dict:
+    store = store or _store
+    action = (action or "").lower()
+    if action == "save":
+        return store.save(title or "", content or "", tags)
+    if action == "list":
+        return store.list()
+    if action == "search":
+        return store.search(query or "")
+    if action == "delete":
+        if not note_id:
+            return {"error": "'note_id' is required to delete a note. List or search first."}
+        return store.delete(note_id)
+    return {"error": f"Unknown action '{action}'. Use save, list, search or delete."}
+
+
+SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "notes_manager",
+        "description": (
+            "Manage the user's personal notes. Actions: 'save' (needs title and content, "
+            "optional tags), 'list' (most recent first), 'search' (needs query; matches "
+            "title, content or tag) and 'delete' (needs note_id from list/search)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["save", "list", "search", "delete"]},
+                "title": {"type": "string", "description": "Note title (for save)"},
+                "content": {"type": "string", "description": "Note body (for save)"},
+                "tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional tags (for save)",
+                },
+                "query": {"type": "string", "description": "Search text (for search)"},
+                "note_id": {"type": "string", "description": "Note id (for delete)"},
+            },
+            "required": ["action"],
+        },
+    },
+}
+
+run = manage_notes
